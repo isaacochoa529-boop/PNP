@@ -124,6 +124,8 @@ function netGot(d) {
   else if (d.t === 'tg') tgNet(d);
   else if (d.t === 'hs') hsNet(d);
   else if (d.t === 'hu') huNet(d);
+  else if (d.t === 'tv') tvNet(d);
+  else if (d.t === 'pv') pvNet(d);
 }
 function quietIfAway(f) { const keep = ac; if (state.area !== 'arena') ac = null; try { return f(); } finally { ac = keep; } }
 function packCut(c) {

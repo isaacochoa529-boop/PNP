@@ -66,6 +66,7 @@ function bmToggle(force) {
 })();
 function bmHudBtn() { const b = $('bmBtn'); if (b) b.style.display = BM.unlocked && state.mode === 'play' && !state.xr ? 'block' : 'none'; }
 function bmSet(k) {
+  if (DOM.phase !== 'off' || PV.in) { toast(PV.in ? '⚔️ No powers in PVP!' : '⚫ The DOMAIN blocks ALL powers!', 2.5); return; }
   if (k === 'fig') return bmSummon();
   const on = !BM[k];
   if (k === 'grab') bmSize(on ? 2 : 1);

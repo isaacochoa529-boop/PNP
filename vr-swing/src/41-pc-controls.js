@@ -12,6 +12,7 @@ const PUNCH = { cd: 0, side: 0, anim: [0, 0], told: false, platT: 0, climbT: 0, 
 const _pcA = V(), _pcD = V(), _pcP = V(), _pcF = V();
 function pcPunchOff(i) { const a = PUNCH.anim[i]; return a > 0 ? Math.sin(a / .2 * Math.PI) * .32 : 0; }
 function pcPunch() {
+  if (tvClick()) return;   // 99-tv-menu: swords swing, turrets fire
   if (PUNCH.cd > 0 || state.mode !== 'play' || state.xr || BM.open) return;
   if (hands.some(h => h.piece || h.cup || h.sword || h.holding || h.grabF) || BR.held[1] || HZ.phase === 'tpose' || hsHasGun()) return;   // busy hands (or a weapon) don't punch
   if (state.area === 'arena' && aimButton()) return;                                   // that click is for a button
