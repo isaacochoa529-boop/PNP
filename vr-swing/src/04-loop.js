@@ -67,9 +67,9 @@ function launch() {
   state.velBuf.length = 0;
   if (w < 1e-4) return;
   avg.multiplyScalar(LAUNCH_MUL / w);
-  if (avg.length() > MAX_LAUNCH) avg.setLength(MAX_LAUNCH);
+  if (avg.length() > MAX_LAUNCH * tvLaunchK()) avg.setLength(MAX_LAUNCH);   // SPEEDSTER (99-tv-menu) = no cap
   if (avg.length() < .25) avg.multiplyScalar(.3);     // only a really slow let-go turns into a gentle drop
-  state.vel.copy(avg).multiplyScalar(brJump() * modeSpeed());
+  state.vel.copy(avg).multiplyScalar(brJump() * modeSpeed() * tvLaunchBoost());
 }
 
 /* ---------- body collision: feet, middle and head spheres ---------- */
@@ -146,7 +146,7 @@ function sampleHands(dt) {
 function readHands() {
   for (const h of hands) {
     if (!h.tracked) continue;
-    rig.localToWorld(h.target.copy(h.local));
+    rig.localToWorld(tvArm(h.target.copy(h.local)));   // tvArm: SPEEDSTER long arms
     if (!h.off) h.off = V();
     if (h.holding) { _q2.copy(rig.quaternion).multiply(h.q); h.off.set(0, -.015, -(.085 + h.holding.r)).applyQuaternion(_q2); }
     else h.off.set(0, 0, 0);
@@ -195,7 +195,7 @@ function stepArms(dt) {
     _mv.sub(_d); ns++;
   }
   if (ns) {
-    _mv.multiplyScalar(1 / ns); if (_mv.length() > .35) _mv.setLength(.35);
+    _mv.multiplyScalar(1 / ns); if (_mv.length() > tvMvCap()) _mv.setLength(tvMvCap());
     rig.position.add(_mv); state.vel.set(0, 0, 0);
     if (pushing) pushVel(_tmp.copy(_mv).multiplyScalar(1 / dt));   // frames where you're just peeling the paw off don't water down your jump
   } else {
@@ -246,7 +246,7 @@ function stepDesktop(dt) {
   const k = state.keys, J = state.joy, jm = Math.hypot(J.x, J.y);
   let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), s = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
   if (jm > .12) { f = -J.y; s = J.x; }   // phone stick: push it all the way to run
-  const sp = (k.ShiftLeft || k.ShiftRight || jm > .92 ? 7.5 : jm > .12 ? 4.5 * Math.min(1, jm * 1.3) : 4.5) * modeSpeed();
+  const sp = (k.ShiftLeft || k.ShiftRight || jm > .92 ? 7.5 : jm > .12 ? 4.5 * Math.min(1, jm * 1.3) : 4.5) * modeSpeed() * tvRunK();
   const fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw), rx = Math.cos(state.yaw), rz = -Math.sin(state.yaw);
   let wx = fx * f + rx * s, wz = fz * f + rz * s; const L = Math.hypot(wx, wz); if (L > 0) { wx /= L; wz /= L; }
   const acc = state.grounded ? (onPuddle() ? 1.1 : 14) : 3.5, v = state.vel;
@@ -450,7 +450,7 @@ function pollGamepads() {
       if (Math.abs(ax) > .7 && !prev.turned) { snapTurn(ax > 0 ? -Math.PI / 4 : Math.PI / 4); prev.turned = true; }
       if (Math.abs(ax) < .3) prev.turned = false;
     }
-    if (pressedB && !prev.b) { respawn(); toast('🌀 Back to the stump!', 1.5); }
+    if (pressedB && !prev.b) { if (key === 'left') tvToggle(); else { respawn(); toast('🌀 Back to the stump!', 1.5); } }   // Y = TV menu, B = respawn
     prev.b = pressedB; btnPrev[key] = prev;
   }
 }
@@ -528,7 +528,7 @@ function update(dt) {
   const focus = (CS.on || huCam()) && !state.xr ? CS.cam.position : rig.position;   // the story camera can fly far from you
   sun.position.set(focus.x + 12, focus.y + 24, focus.z + 8); sun.target.position.copy(focus);
   scene.userData.sky.position.copy(focus);
-  stepHorror(dt); stepExtras(dt); mpSend(dt); stepFriends(dt); stepComputer(dt); stepShared(dt); stepFigRemote(dt); stepTouchUi(); stepMyColors(); stepVoice(dt); stepBerryMenu(dt); pcStep(dt); stepWater(dt); stepRoyale(dt); stepStory(dt); stepWilds(dt); stepBeach(dt); stepParty(dt); stepRagdolls(dt); stepClaude(dt); stepSpawn(dt); stepClaudeEars(dt); stepClaudeEarsRec(dt); stepVad(dt); stepSwim(dt); stepModes(dt); stepHunt(dt); stepPerf(dt);
+  stepHorror(dt); stepExtras(dt); mpSend(dt); stepFriends(dt); stepComputer(dt); stepShared(dt); stepFigRemote(dt); stepTouchUi(); stepMyColors(); stepVoice(dt); stepBerryMenu(dt); pcStep(dt); stepWater(dt); stepRoyale(dt); stepStory(dt); stepWilds(dt); stepBeach(dt); stepParty(dt); stepRagdolls(dt); stepClaude(dt); stepSpawn(dt); stepClaudeEars(dt); stepClaudeEarsRec(dt); stepVad(dt); stepSwim(dt); stepModes(dt); stepHunt(dt); stepTV(dt); stepPerf(dt);
 
 }
 window.__kg.calibrate = () => calibrate();
