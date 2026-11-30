@@ -14,7 +14,7 @@
    New mods: add a row to TV_MODS (k, e, n, d, plus set(on, quiet) for a switch or act + go() for a one-shot).
    Net: t:'tv' e: rag / dom / ds / dtake / ddrop / dhit / darm / dlose / dend.
    ====================================================================== */
-const TV = { open: false, t: 9, closing: -1, on: {}, drawT: 0, pokeT: 0, hid: new Map(), spd: 0, lastP: V(), runT: 0, mouse: false, touchFire: false, ant: 0, antT: 0, secret: 0, found: new Set(), told: false, toldT: 0, btn: null, fire: null };
+const TV = { hover: -1, trigWas: false, pawOn: false, open: false, t: 9, closing: -1, on: {}, drawT: 0, pokeT: 0, hid: new Map(), spd: 0, lastP: V(), runT: 0, mouse: false, touchFire: false, ant: 0, antT: 0, secret: 0, found: new Set(), told: false, toldT: 0, btn: null, fire: null };
 try { JSON.parse(store.get('kg-tvsec') || '[]').forEach(s => TV.found.add(s)); } catch (e) { }
 const TV_MODS = [
   { k: 'rag', e: '🩸', n: 'RAGDOLLATION', d: 'Grab people and RIP them apart', set: (on, q) => { if (!q) toast(on ? (state.xr ? '🩸 RAGDOLLATION! Squeeze grip on a friend (or the Claude buddy) and they go floppy. RIP!' : '🩸 RAGDOLLATION! Look at a friend (or the Claude buddy) and press E, then hold click on an arm and pull!') : '🩸 Ragdollation off.', 5); } },
@@ -53,7 +53,7 @@ function tvSfxNo() { if (ac) tone('square', 220, 160, .18, .08); }
 function tvClang(k = 1) { if (!ac) return; [1180, 2650, 3900, 5300].forEach((f, i) => tone('sine', f, f * .985, .55 - i * .08, .09 * k / (i + 1))); noiseHit(ac.currentTime, .05, .25 * k, 'highpass', 4000, .8); }
 
 /* ---------- the TV itself (VR): wooden cabinet, glass screen, two knobs, speaker grille, rabbit-ear antenna ---------- */
-const TV_W = 512, TV_H = 384, TV_SW = .3, TV_SH = .225;
+const TV_W = 512, TV_H = 384, TV_SW = .3, TV_SH = .225, TV_BIG = 1.5;   // TV_BIG: the VR TV is 1.5x bigger, easier to hit
 const tvCv = document.createElement('canvas'); tvCv.width = TV_W; tvCv.height = TV_H;
 const tvTex = new THREE.CanvasTexture(tvCv); tvTex.colorSpace = THREE.SRGBColorSpace;
 const TVM = (() => {
@@ -72,9 +72,14 @@ const TVM = (() => {
   const nub = new THREE.Mesh(new THREE.SphereGeometry(.026, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), dark); nub.position.set(0, .15, -.02); g.add(nub);
   return { g, scr, ant, knobs };
 })();
+const TVL = (() => {   // the VR laser pointer (only while the TV is open)
+  const line = new THREE.Mesh(new THREE.CylinderGeometry(.003, .003, 1, 5, 1, true).translate(0, .5, 0).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd25a }));
+  line.visible = dot.visible = false; line.frustumCulled = false; scene.add(line, dot); return { line, dot };
+})();
 const TV_NEWS = '📰 BREAKING: local dummy asks for a raise   ✦   WEATHER: 100% chance of ragdolls   ✦   SPORTS: Thumpling breaks the speed limit, arms now very long   ✦   WARNING: do NOT stand in front of EXPOSITION   ✦   TIP: the Holy Sword is HEAVY, use two paws   ✦   ';
 const tvRowY = i => 98 + i * 50;
-function tvRowAt(px, py) { for (let i = 0; i < TV_MODS.length; i++) if (px > 18 && px < TV_W - 18 && Math.abs(py - tvRowY(i)) < 23) return i; return -1; }
+function tvRowAt(px, py) { if (px < -30 || px > TV_W + 30) return -1; for (let i = 0; i < TV_MODS.length; i++) if (Math.abs(py - tvRowY(i)) < 25 || (i === 0 && py > 50 && py < 98) || (i === TV_MODS.length - 1 && py > tvRowY(i) && py < TV_H)) return i; return -1; }   // the whole row (and a bit past the edges) counts
 function tvDraw() {
   const g = tvCv.getContext('2d'), W = TV_W, H = TV_H;
   g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.imageSmoothingEnabled = false;
@@ -101,8 +106,9 @@ function tvContent(g) {
   if (Math.sin(tAll * 5) > 0) { g.fillStyle = '#ff2a2a'; g.beginPath(); g.arc(W - 36, 44, 10, 0, 7); g.fill(); }
   g.textAlign = 'right'; g.font = '18px Fredoka, sans-serif'; g.fillStyle = '#ff8a8a'; g.fillText('ON AIR', W - 54, 45);
   TV_MODS.forEach((m, i) => {
-    const y = tvRowY(i), on = !!TV.on[m.k];
+    const y = tvRowY(i), on = !!TV.on[m.k], hov = TV.hover === i;
     g.fillStyle = m.act ? 'rgba(255,60,60,.3)' : on ? '#1fd16a' : 'rgba(255,255,255,.12)'; g.beginPath(); g.roundRect(18, y - 22, W - 36, 44, 10); g.fill();
+    if (hov) { g.lineWidth = 4; g.strokeStyle = '#ffd25a'; g.stroke(); g.fillStyle = 'rgba(255,210,90,.18)'; g.fill(); g.fillStyle = '#ffd25a'; g.font = '22px sans-serif'; g.textAlign = 'left'; g.fillText('👉', 0, y); }
     g.textAlign = 'left'; g.font = '15px Fredoka, sans-serif'; g.fillStyle = on ? '#0a3a1a' : '#9a9ab8'; g.fillText('CH' + (i + 1), 30, y);
     g.font = '25px "Lilita One", Impact, sans-serif'; g.fillStyle = on ? '#06210f' : '#ffffff'; g.fillText(m.e + ' ' + m.n, 78, y - 7);
     g.font = '14px Fredoka, sans-serif'; g.fillStyle = on ? '#0d4a22' : '#c8c8e8'; g.fillText(m.d, 80, y + 13);
@@ -155,6 +161,8 @@ function tvChannel0(g) {   // 📡 secret channel: the Thumpling News Network
   const d = document.createElement('div'); d.id = 'tvHtml';
   d.innerHTML = '<div class="case"><div class="ant"><i></i><i></i><b></b></div><div class="side"><button class="knob" data-x="1" title="Close (Y)">✖</button><button class="knob" data-ch="1" title="Next channel">⟳</button><div class="grille"></div></div></div><div class="legs"><i></i><i></i></div>';
   d.querySelector('.case').insertBefore(tvCv, d.querySelector('.side'));
+  tvCv.addEventListener('pointermove', e => { const r = tvCv.getBoundingClientRect(), i = tvRowAt((e.clientX - r.left) / r.width * TV_W, (e.clientY - r.top) / r.height * TV_H); if (i !== TV.hover) { TV.hover = i; TV.drawT = 0; } });
+  tvCv.addEventListener('pointerleave', () => { TV.hover = -1; TV.drawT = 0; });
   tvCv.addEventListener('click', e => { const r = tvCv.getBoundingClientRect(), i = tvRowAt((e.clientX - r.left) / r.width * TV_W, (e.clientY - r.top) / r.height * TV_H); if (i >= 0 && TV.t > .5) tvSet(TV_MODS[i].k); });
   d.querySelectorAll('.ant i').forEach(a => a.addEventListener('click', () => tvAntenna()));
   d.querySelector('[data-x]').onclick = () => tvToggle(false);
@@ -169,6 +177,7 @@ function tvChannel0(g) {   // 📡 secret channel: the Thumpling News Network
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
     if (e.code === 'KeyY' && state.mode === 'play' && !state.xr) tvToggle();
     if (e.code === 'Escape' && TV.open) tvToggle(false);
+    if (TV.open && TV.t > .5 && /^Digit[1-9]$/.test(e.code)) { const m = TV_MODS[+e.code.slice(5) - 1]; if (m) tvSet(m.k); }   // 1-5 flips a channel
   });
   canvas.addEventListener('pointerdown', e => { if (e.button === 0) TV.mouse = true; if (e.button === 2) tvStab(); });
   addEventListener('pointerup', e => { if (e.button === 0) TV.mouse = false; });
@@ -207,16 +216,34 @@ function tvStepMenu(dt) {
   if (TV.t < 1 || TV.closing >= 0 || (TV.drawT -= dt) < 0) { TV.drawT = .08; tvDraw(); }
   if (!(state.xr || sim.on)) { TVM.g.visible = false; return; }
   const hl = hands[0]; if (!hl.tracked) { TVM.g.visible = false; return; }
-  headWorld(_xt1); TVM.g.position.copy(hl.pos).add(_xt2.set(0, .27 * BM.sc, 0)); TVM.g.lookAt(_xt1);
+  headWorld(_xt1); TVM.g.position.copy(hl.pos).add(_xt2.set(0, .36 * BM.sc, 0)); TVM.g.lookAt(_xt1);
   const s = TV.closing >= 0 ? (TV.closing < .3 ? 1 : 1 - (TV.closing - .3) / .15) : tvBack(Math.min(1, TV.t / .3));
-  TVM.g.scale.setScalar(Math.max(.001, s) * BM.sc); TVM.g.visible = true;
+  TVM.g.scale.setScalar(Math.max(.001, s) * BM.sc * TV_BIG); TVM.g.visible = true;
   TVM.ant.forEach((a, i) => { a.a.rotation.z = (i ? -1 : 1) * .45 + Math.sin(tAll * 3 + i) * .05; });
-  const hr = hands[1];
-  if (TV.open && TV.t > .85 && hr.tracked && tAll > TV.pokeT) {
-    TVM.scr.worldToLocal(_xt3.copy(hr.pos));
-    if (Math.abs(_xt3.z) < .035 && Math.abs(_xt3.x) < TV_SW / 2 && Math.abs(_xt3.y) < TV_SH / 2) {
-      const i = tvRowAt((_xt3.x / TV_SW + .5) * TV_W, (.5 - _xt3.y / TV_SH) * TV_H); if (i >= 0) { TV.pokeT = tAll + .45; tvSet(TV_MODS[i].k); buzz(hr, .6, 30); }
+  const hr = hands[1], trig = !!BM.trig[1], fresh = trig && !TV.trigWas; TV.trigWas = trig;
+  let hov = -1; TVL.line.visible = TVL.dot.visible = false;
+  if (TV.open && TV.t > .6 && hr.tracked) {
+    // 🔦 laser pointer: point your right paw at a channel, pull the trigger
+    tvAim(_xt4, _xt5); TVM.scr.updateMatrixWorld(); TVM.scr.worldToLocal(_xt3.copy(_xt4)); _xt6.copy(_xt4).add(_xt5); TVM.scr.worldToLocal(_xt6); _xt6.sub(_xt3);
+    const t = _xt6.z < -1e-4 ? -_xt3.z / _xt6.z : -1;
+    if (t > 0) {
+      const hx = _xt3.x + _xt6.x * t, hy = _xt3.y + _xt6.y * t, i = tvRowAt((hx / TV_SW + .5) * TV_W, (.5 - hy / TV_SH) * TV_H);
+      if (Math.abs(hx) < TV_SW * .6 && Math.abs(hy) < TV_SH * .6) {
+        TVM.scr.localToWorld(_xt2.set(hx, hy, .004)); TVL.dot.position.copy(_xt2); TVL.dot.visible = true;
+        TVL.line.position.copy(_xt4); TVL.line.lookAt(_xt2); TVL.line.scale.set(1, 1, Math.max(.01, _xt4.distanceTo(_xt2))); TVL.line.visible = true;
+        hov = i; if (fresh && i >= 0 && tAll > TV.pokeT) { TV.pokeT = tAll + .3; tvSet(TV_MODS[i].k); buzz(hr, .6, 30); }
+      }
     }
+    // 👉 or just poke the screen (very forgiving: anywhere near the glass counts)
+    TVM.scr.worldToLocal(_xt3.copy(hr.pos));
+    const inGlass = _xt3.z < .06 && _xt3.z > -.06 && Math.abs(_xt3.x) < TV_SW * .6 && Math.abs(_xt3.y) < TV_SH * .6;
+    if (inGlass && !TV.pokeIn && tAll > TV.pokeT) {   // counts once each time your finger goes in
+      const i = tvRowAt((_xt3.x / TV_SW + .5) * TV_W, (.5 - _xt3.y / TV_SH) * TV_H); if (i >= 0) { TV.pokeT = tAll + .4; tvSet(TV_MODS[i].k); buzz(hr, .6, 30); }
+    }
+    TV.pokeIn = inGlass;
+  }
+  if (hov !== TV.hover && (state.xr || sim.on)) { TV.hover = hov; TV.drawT = 0; if (hov >= 0) buzz(hr, .15, 8); }
+  if (TV.open && TV.t > .85 && hr.tracked && tAll > TV.pokeT) {
     for (const a of TVM.ant) { a.tip.getWorldPosition(_xt3); if (_xt3.distanceTo(hr.pos) < .05) { TV.pokeT = tAll + .35; tvAntenna(); buzz(hr, .4, 20); } }
   }
 }
@@ -268,6 +295,7 @@ function tvCutRagdoll(rd, A, B, pad, vel) {   // a blade through a dummy: head, 
 }
 
 /* ======================= ⚡ SPEEDSTER ======================= */
+const SPD_VOL = .8;    // the song is a bit quieter than everything else, so it doesn't blast your ears
 const SPD = { song: { buf: null, loading: false, src: null, g: null, want: 0, quietT: 0, offT: 0 }, boltT: 0, fov: 72 };
 const SPD_BOLTS = Array.from({ length: 12 }, (_, i) => {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
@@ -291,7 +319,12 @@ function tvArm(v) {   // 04-loop readHands(): SPEEDSTER arms reach 1.6x farther 
 function spdSongLoad() { const S = SPD.song; if (S.buf || S.loading || !ac) return; S.loading = true; fetch('audio/speedster-song.mp3').then(r => r.arrayBuffer()).then(a => ac.decodeAudioData(a)).then(b => { S.buf = b; }).catch(() => { S.loading = false; }); }
 function spdSongTo(v, tc) {
   const S = SPD.song; if (!ac) return;
-  if (v > 0 && !S.src) { if (!S.buf) { spdSongLoad(); return; } const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = S.buf; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(master); s.start(); S.src = s; S.g = g; S.want = 0; }
+  if (v > 0 && !S.src) {
+    if (!S.buf) { spdSongLoad(); return; }
+    // 🔁 loops forever (seamless: the loop skips the mp3's tiny silent edges), plain stereo straight to your ears, no 3D panning
+    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = S.buf; s.loop = true; s.loopStart = .05; s.loopEnd = S.buf.duration - .05;
+    g.gain.value = 0; s.connect(g); g.connect(master); s.start(0, .05); S.src = s; S.g = g; S.want = 0;
+  }
   if (S.src && S.want !== v) { S.want = v; const t = ac.currentTime, gn = S.g.gain; gn.cancelScheduledValues(t); gn.setValueAtTime(gn.value, t); gn.setTargetAtTime(v, t, tc); }
 }
 function spdSongStop() { const S = SPD.song; if (S.src) { try { S.src.stop(); } catch (e) { } S.src = null; S.g = null; S.want = 0; } }
@@ -304,8 +337,8 @@ function stepSpeed(dt) {
   // 🎵 the song fades in once you're really moving, and fades out when you stop
   const S = SPD.song;
   if (on) {
-    if (TV.spd > 9) { S.quietT = 0; spdSongTo(1, 1.3); }
-    else if (S.src) { S.quietT += dt; if (S.quietT > 2.5) spdSongTo(0, .9); if (S.quietT > 8) spdSongStop(); }
+    if (TV.spd > 9) { S.quietT = 0; spdSongTo(SPD_VOL, 1.4); }
+    else if (S.src) { S.quietT += dt; if (S.quietT > 2.5) spdSongTo(0, 1.2); }   // fades out, but keeps looping underneath so it picks up where it was
   } else if (S.src) { spdSongTo(0, .3); if ((S.offT += dt) > 2) { spdSongStop(); S.offT = 0; } }
   // ⚡ lightning crackles off you when you're fast
   if (on && TV.spd > 7 && (SPD.boltT -= dt) < 0) {
@@ -372,7 +405,7 @@ function stepExpo(dt) {
   headWorld(_xt1); const yaw = tvYaw();
   XP.g.position.set(_xt1.x + Math.sin(yaw) * .17 * BM.sc, _xt1.y - state.bodyH * .42, _xt1.z + Math.cos(yaw) * .17 * BM.sc);
   XP.g.rotation.set(0, yaw, 0); XP.g.scale.setScalar(BM.sc); XP.g.updateMatrixWorld(true);
-  tvAim(XP.aimO, XP.aimD); _xt3.copy(XP.aimO).addScaledVector(XP.aimD, 30);
+  headWorld(XP.aimO); camera.getWorldDirection(XP.aimD); _xt3.copy(XP.aimO).addScaledVector(XP.aimD, 30);   // the turrets fire where you LOOK
   XP.tur.forEach((T, i) => {
     const e = clamp(XP.k * 1.7 - i * .12, 0, 1), k = tvBack(e);   // they snap out one after another
     _xt2.copy(T.base).addScaledVector(T.dir, T.len * k);
@@ -1006,7 +1039,19 @@ function tvNet(d) {
 }
 
 /* ======================= every frame ======================= */
+const TV_PAWM = new THREE.MeshStandardMaterial({ map: TVS.t, color: 0xdfe8ff, roughness: .5, emissive: 0x9fd8ff, emissiveMap: TVS.t, emissiveIntensity: .55 });
+function tvPaws(on) {   // 📺 any mod on = your paws, fingers and arms turn to TV static
+  TV.pawOn = on;
+  const sw = o => { if (!o || !o.isMesh) return; if (on) { if (!o.userData.m0) o.userData.m0 = o.material; o.material = TV_PAWM; } else if (o.userData.m0) { o.material = o.userData.m0; o.userData.m0 = null; } };
+  hands.forEach((h, i) => {
+    h.paw.children.forEach(c => { if (c.isGroup) c.traverse(sw); });   // the paw body + fingers (not the wrist watch)
+    const a = AV.arms && AV.arms[i]; if (a) [a.up, a.fore, a.elbow].forEach(m => m && m.traverse(sw));
+  });
+  if (on && ac) { noiseHit(ac.currentTime, .25, .06, 'highpass', 4000, .6); }
+}
 function stepTV(dt) {
+  const pawWant = state.mode === 'play' && ((DOM.phase === 'off' && TV_MODS.some(m => !m.act && TV.on[m.k])) || !!PV.chip);
+  if (pawWant !== TV.pawOn) tvPaws(pawWant);
   TV.t += dt; if (TV.secret > 0) TV.secret -= dt;
   if (state.mode !== 'play' && TV.open) tvToggle(false);
   const show = state.mode === 'play' && !state.xr ? 'block' : 'none'; if (TV.btn.style.display !== show) TV.btn.style.display = show;
@@ -1021,4 +1066,4 @@ function stepTV(dt) {
   stepPvp(dt);
   if (!TV.told && state.mode === 'play' && store.get('kg-tvtold') !== '1' && (TV.toldT += dt) > 12) { TV.told = true; store.set('kg-tvtold', '1'); toast(state.xr ? '📺 NEW: the TV MENU! Press Y on your left controller.' : '📺 NEW: the TV MENU! Press Y (or tap 📺).', 6); }
 }
-window.__kg.tv = { TV, TV_MODS, tvToggle, tvSet, XP, HS: HSW, DOM, SPD, tvRagdoll, domCast, domEnd, tvPeople, tvGrab, tvDrop, tvDesk, tvClick, domFoeDie, domLose };
+window.__kg.tv = { TVM, TVL, TV, TV_MODS, tvToggle, tvSet, XP, HS: HSW, DOM, SPD, tvRagdoll, domCast, domEnd, tvPeople, tvGrab, tvDrop, tvDesk, tvClick, domFoeDie, domLose };
