@@ -351,7 +351,9 @@ function clPollStart() {
 function clOut(obj) {   // tell Claude in the chat what happened (status replies, pokes)
   if (!CL.code) return; const now = performance.now(); if (now - CL.outT < 1500 && obj.ev !== 'status' && obj.ev !== 'heard') return; CL.outT = now;
   const body = JSON.stringify(obj), tries = obj.ev === 'heard' ? 4 : 1;   // his words matter most: try again if the relay is busy
-  const go = n => { try { fetch('https://ntfy.sh/' + CL_TOPIC + CL.code + '-out', { method: 'POST', body }).then(r => { if (!r.ok && n > 1) setTimeout(() => go(n - 1), 2000); }).catch(() => { if (n > 1) setTimeout(() => go(n - 1), 2000); }); } catch (e) {} };
+  // try ntfy.sh, and if it's busy/over its limit use ntfy.envs.net (Claude listens on both), then retry
+  const go = (n, bi = 0) => { const base = CL_BASES[bi % CL_BASES.length]; const next = () => { if (bi % CL_BASES.length === 0) go(n, bi + 1); else if (n > 1) setTimeout(() => go(n - 1, 0), 2000); };
+    try { fetch(base + CL_TOPIC + CL.code + '-out', { method: 'POST', body }).then(r => { if (!r.ok) next(); }).catch(next); } catch (e) {} };
   go(tries);
 }
 function clUi() {
@@ -623,7 +625,7 @@ const CL_PHRASES = ['👋 Hi Claude!', '🏃 Come here!', '👣 Follow me!', '�
 function clHeard(text, how) {
   text = String(text || '').trim().slice(0, 300); if (!text || !CL.on) return;
   clOut({ ev: 'heard', text, how });
-  if (CL.scr) { clScreenDraw('🤔 THINKING'); CL.thinkT = tAll; } CL.heardT = tAll; CL.look = 'me';   // Claude got it: show "thinking" until the next command arrives
+  if (CL.scr && !/lala/i.test(text)) { clScreenDraw('🤔 THINKING'); CL.thinkT = tAll; } CL.heardT = tAll; CL.look = 'me';   // Claude got it: show "thinking" until the next command arrives
   toast('🎤 You: ' + text, Math.min(8, 1.5 + text.split(/\s+/).length / 2.3));
   if (!CL.cur && !CL.anim) { CL.anim = 'nod'; CL.animT = 0; }   // the buddy nods: "I heard you"
 }
@@ -925,7 +927,11 @@ const clEarSw = (() => {
 window.__clOpts = { on: () => CL.on, ear: () => VAD.on, setEar: v => vadSet(v) };
 let _vadI = 0;
 function stepVad(dt) {
-  if (CL.thinkT && tAll - CL.thinkT > 30) { CL.thinkT = 0; clScreenDraw(CL.scrRaw || 'free'); }   // no answer (maybe it wasn't for Claude): back to normal
+  if (CL.thinkT && tAll - CL.thinkT > 15) {   // no answer in 15 s: Claude's chat brain is asleep. Don't stay stuck on "thinking" forever
+    CL.thinkT = 0; clScreenDraw('😴 NAPPING');
+    if (!CL.napSaidT || tAll - CL.napSaidT > 90) { CL.napSaidT = tAll; clSay('Zzz... my brain is napping. Wake me up in the Claude chat!'); }
+    setTimeout(() => { if (!CL.thinkT) clScreenDraw(CL.scrRaw || 'free'); }, 6000);
+  }
   const b = $('clEar'); if (b) b.style.display = state.mode === 'play' && !state.xr && CL.on ? 'block' : 'none';
   clEarSw.cool -= dt;
   if (clEarSw.g.visible && clEarSw.cool <= 0 && (state.area || 'grove') === 'grove') {
