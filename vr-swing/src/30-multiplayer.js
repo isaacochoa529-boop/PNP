@@ -187,7 +187,7 @@ function stepFriends(dt) {
     const sz = clamp(+t.sz || 1, .5, 3), bh = clamp(c.b || .6, .35, 1.1) * sz;
     if (f.thump) {
       _fF.set(0, 0, -1).applyQuaternion(f.head.quaternion); const yaw = Math.atan2(-_fF.x, -_fF.z), sc = clamp(bh / sz / AVATAR_EYE, .75, 1.1) * sz;
-      f.root.position.set(c.h[0] - _fF.x * .03, c.h[1] - bh, c.h[2] - _fF.z * .03); f.root.rotation.set(0, yaw, 0); f.root.scale.setScalar(sc); f.head.scale.setScalar(sc);
+      f.root.position.set(c.h[0] - _fF.x * .03, c.h[1] - bh, c.h[2] - _fF.z * .03); f.root.rotation.set(0, yaw, 0); fitBody(f.root, f.head, bh, sz);
       f.label.position.set(c.h[0], c.h[1] + .38 * sc, c.h[2]);
     } else { f.body.position.set(c.h[0], c.h[1] - bh * .55, c.h[2]); f.body.scale.setScalar(clamp(bh / .7, .6, 1.3)); f.label.position.set(c.h[0], c.h[1] + .32, c.h[2]); }
     for (let i = 0; i < 2; i++) {

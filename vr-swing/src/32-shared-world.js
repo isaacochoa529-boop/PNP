@@ -42,6 +42,7 @@ function gotOwn(o, k, nowMine) {
 function netSeed(pc) { const t = pc.body.translation(), r = pc.body.rotation(); pc.np = V(t.x, t.y, t.z); pc.nq = new THREE.Quaternion(r.x, r.y, r.z, r.w); }
 function reassertAll() {   // after joining or leaving: every piece's body matches who owns it now
   if (!online()) { [...props, pip, sword, ...AR.pieces].forEach(o => { o.nt = null; o.own = undefined; o.ov = 0; }); FIG.seen = -9; if (sword.mode === 'far') swordToStone(); }
+  nbReassert();
   if (!AR.ready) return;
   for (const pc of AR.pieces) { if (!pc.body || pc.pane) continue; if (mine(pc)) { if (!pc.held && !(pc.frz > 0) && pc.body.bodyType() !== 0) pc.body.setBodyType(AR.R.RigidBodyType.Dynamic, true); } else gotOwn(pc, 'pc', false); }
 }
@@ -49,6 +50,7 @@ function dropOwner(id) {   // a player left: the host looks after their stuff no
   const take = o => { if (o.own === id) { o.own = 'host'; if (MP.host) gotOwn(o, o === pip ? 'pip' : o === sword ? 'sw' : o.body !== undefined ? 'pc' : 'p', true); } };
   props.forEach(take); take(pip); take(sword); AR.pieces.forEach(take);
   if (FIG.from === id) { FIG.seen = -9; }
+  nbDropOwner(id);
 }
 
 /* ---------- sending: everything you own that is moving ---------- */
@@ -126,6 +128,9 @@ function netGot(d) {
   else if (d.t === 'hu') huNet(d);
   else if (d.t === 'tv') tvNet(d);
   else if (d.t === 'pv') pvNet(d);
+  else if (d.t === 'nb') nbNet(d);
+  else if (d.t === 'rd') rdNet(d);
+  else if (d.t === 'gun') gunNet(d);
 }
 function quietIfAway(f) { const keep = ac; if (state.area !== 'arena') ac = null; try { return f(); } finally { ac = keep; } }
 function packCut(c) {
@@ -158,6 +163,7 @@ function sendSnap(conn) {
   });
   for (let i = 0; i < list.length; i += 6) conn.send({ t: 'pcs', list: list.slice(i, i + 6) });
   conn.send(glassSnap());
+  nbSnap(conn);
 }
 function gotSnap(d) {
   (d.props || []).forEach((a, i) => { const p = props[i]; if (!p) return; if (p.held) { p.held.holding = null; p.held = null; } p.g.position.set(a[0], a[1], a[2]); p.g.quaternion.set(a[3], a[4], a[5], a[6]); p.rest = !!a[7]; p.vel.set(0, 0, 0); p.own = a[8]; p.ov = a[9]; p.nt = null; });
@@ -205,7 +211,7 @@ function stepShared(dt) {
       _sv1.copy(f.head.position).sub(ARENA); _sv1.y -= ((f.cur && f.cur.b) || .6) * .4; f.rb[2].setNextKinematicTranslation(_sv1);
     }
   }
-  netTick(dt);
+  netTick(dt); stepNetMore(dt);
 }
 // a friend's fig (in someone else's game): show it where they say, and you can still smack it
 function stepFigRemote(dt) {
