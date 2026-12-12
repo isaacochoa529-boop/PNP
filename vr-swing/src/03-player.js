@@ -1,6 +1,8 @@
 /* ======================= paws ======================= */
-// a paw with three fingers you control: thumb, pointer and a big middle finger (see setCurl)
-const FINGERS = [{ x: -.06, y: .004, z: -.018, yaw: -.75, l: [.026, .022], r: .02 }, { x: -.022, y: .006, z: -.05, yaw: -.06, l: [.032, .028], r: .0185 }, { x: .026, y: .004, z: -.048, yaw: .1, l: [.032, .028], r: .022 }];
+// a paw with five fingers you control: thumb, pointer, middle, ring and pinky (see setCurl)
+const FINGERS = [{ x: -.06, y: .004, z: -.018, yaw: -.75, l: [.026, .022], r: .019 },
+  { x: -.036, y: .006, z: -.05, yaw: -.12, l: [.03, .026], r: .0135 }, { x: -.012, y: .006, z: -.055, yaw: -.03, l: [.033, .028], r: .014 },
+  { x: .012, y: .005, z: -.053, yaw: .06, l: [.03, .026], r: .013 }, { x: .034, y: .003, z: -.046, yaw: .18, l: [.023, .02], r: .011 }];
 function makePaw(color) {
   const g = new THREE.Group(), body = new THREE.Group(); body.scale.setScalar(1.15); g.add(body);
   const furM = new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true }), padM = mat(0xff8fb1), cuffM = mat(0xffffff);
@@ -17,14 +19,15 @@ function makePaw(color) {
     return { a, b, end, yaw: f.yaw };
   });
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  g.userData.fur = furM; g.userData.fingers = fingers; g.userData.curl = [.25, .25, .25]; setCurl(g, g.userData.curl);
+  g.userData.fur = furM; g.userData.fingers = fingers; g.userData.curl = [.25, .25, .25, .25, .25]; setCurl(g, g.userData.curl);
   return g;
 }
-// curl: 0 = straight out, 1 = tucked in. [thumb, pointer, middle]
+// curl: 0 = straight out, 1 = tucked in. [thumb, pointer, middle, ring, pinky]
+// (old 3-number curls still work: ring + pinky copy the middle finger)
 function setCurl(paw, c) {
   const F = paw.userData.fingers; if (!F) return;
   F[0].a.rotation.set(-c[0] * .5, F[0].yaw + c[0] * 1.1, 0); F[0].b.rotation.x = -c[0] * 1.1;
-  for (let i = 1; i < 3; i++) { F[i].a.rotation.x = -c[i] * 1.45; F[i].b.rotation.x = -c[i] * 1.7; }
+  for (let i = 1; i < F.length; i++) { const v = c[i] !== undefined ? c[i] : c[2]; F[i].a.rotation.x = -v * 1.45; F[i].b.rotation.x = -v * 1.7; }
 }
 const PAW_COLOR = 0x2fc6a3;
 const hands = [0, 1].map(i => {

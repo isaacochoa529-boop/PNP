@@ -138,7 +138,7 @@ function sampleHands(dt) {
       h.lost = (h.lost || 0) + dt;
       h.tracked = h.ready && h.lost < .35;
     }
-    if (!h.tracked) { h.ready = false; h.stuck = false; if (h.holding || h.sword || h.piece) dropAny(h); }
+    if (!h.tracked) { h.ready = false; h.stuck = false; h.fist = h.htOn = false; if (h.holding || h.sword || h.piece) dropAny(h); }
   }
 }
 // h.target is where the paw's contact point should be. While holding a toy, the toy is the contact point:
@@ -158,19 +158,52 @@ const _q2 = new THREE.Quaternion();
 function clutch(h, dt) {   // a paw holding something squeezes into a fist
   const on = (h.holding || h.sword || h.piece || pip.heldBy === h) ? 1 : 0; h.cl = (h.cl || 0) + (on - (h.cl || 0)) * Math.min(1, dt * 16);
   const S = BM.sc; h.paw.scale.set((h.side === 'left' ? -1 : 1) * (1 + .03 * h.cl) * S, (1 - .05 * h.cl) * S, (1 - .06 * h.cl) * S);
-  // fingers: trigger = pointer, grip = middle finger, thumb rests on the buttons/stick = thumb down
-  const want = h.cw || (h.cw = [.25, .25, .25]), gp = state.xr && h.src && h.src.gamepad;
-  if (gp && !h.src.hand) {
+  // fingers: trigger = pointer, grip = middle + ring + pinky, thumb rests on the buttons/stick = thumb down
+  // hand tracking: your REAL fingers drive all five, and a closed fist grabs (like the grip button)
+  const want = h.cw || (h.cw = [.25, .25, .25, .25, .25]), gp = state.xr && h.src && h.src.gamepad, J = h.src && h.src.hand && h.xhand && h.xhand.joints;
+  if (J && (state.xr || sim.on)) {
+    if (handCurls(J, want)) htGesture(h, (want[2] + want[3] + want[4]) / 3);
+  } else if (gp) {
     const B = gp.buttons, val = i => (B[i] ? (B[i].value || (B[i].pressed ? 1 : 0)) : 0), touch = i => B[i] && (B[i].touched || B[i].pressed);
-    want[1] = .08 + .92 * val(0); want[2] = .08 + .92 * val(1); want[0] = (touch(3) || touch(4) || touch(5)) ? .95 : .05;
+    want[1] = .08 + .92 * val(0); want[2] = want[3] = want[4] = .08 + .92 * val(1);
+    want[0] = (touch(3) || touch(4) || touch(5)) ? .95 : .05;
   } else if (!state.xr && !sim.on) {   // desktop: point at the computer, otherwise relaxed
     const pt = h.i === 1 && state.area === 'grove' && comp && comp.g.position.distanceToSquared(rig.position) < 7;
-    want[0] = pt ? .9 : .3; want[1] = pt ? 0 : .3; want[2] = pt ? 1 : .35;
-  } else if (state.xr) { want[0] = want[1] = want[2] = .25; }
-  if (on) { want[0] = Math.max(want[0], .75); want[1] = Math.max(want[1], .8); want[2] = Math.max(want[2], .85); }
+    want[0] = pt ? .9 : .3; want[1] = pt ? 0 : .3; want[2] = pt ? 1 : .35; want[3] = pt ? 1 : .4; want[4] = pt ? 1 : .45;
+  } else if (state.xr) { want.fill(.25); }
+  if (on) { want[0] = Math.max(want[0], .75); want[1] = Math.max(want[1], .8); for (let j = 2; j < 5; j++) want[j] = Math.max(want[j], .85); }
   const c = h.paw.userData.curl, k = Math.min(1, dt * 22);
-  for (let j = 0; j < 3; j++) c[j] += (want[j] - c[j]) * k;
+  for (let j = 0; j < 5; j++) c[j] += (want[j] - c[j]) * k;
   setCurl(h.paw, c);
+}
+/* ---------- hand tracking: real finger bend -> paw fingers ---------- */
+const HT_F = [['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'],
+  ...['index', 'middle', 'ring', 'pinky'].map(n => ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].map(s => n + '-finger-' + s))];
+const _hA = V(), _hB = V();
+function handCurls(J, out) {   // adds up how much each finger bends at every knuckle; false if the hand isn't seen
+  let seen = false;
+  for (let f = 0; f < 5; f++) {
+    const N = HT_F[f]; let ang = 0, ok = true;
+    for (let k = 0; k + 2 < N.length; k++) {
+      const a = J[N[k]], b = J[N[k + 1]], c = J[N[k + 2]];
+      if (!a || !b || !c || !b.visible) { ok = false; break; }
+      _hA.subVectors(b.position, a.position); _hB.subVectors(c.position, b.position);
+      const l = _hA.length() * _hB.length(); if (l < 1e-10) { ok = false; break; }
+      ang += Math.acos(clamp(_hA.dot(_hB) / l, -1, 1));
+    }
+    if (ok) { out[f] = f ? clamp((ang - .2) / 3, 0, 1) : clamp((ang - .15) / 1.2, 0, 1); seen = true; }
+  }
+  return seen;
+}
+// a fist (or a pinch) = grab, open your hand = let go. Fist closes past 68%, opens below 45% so it doesn't flicker.
+function htGesture(h, g) {
+  if (!h.fist && g > .68) h.fist = true; else if (h.fist && g < .45) h.fist = false;
+  htSync(h);
+}
+function htSync(h) {
+  const on = !!(h.fist || h.pinch);
+  if (on === !!h.htOn) return; h.htOn = on;
+  if (on) { audioOn(); grabAny(h); } else dropAny(h);
 }
 function tipWorld(h, out) { const F = h.paw.userData.fingers; return F ? F[1].end.getWorldPosition(out) : out.copy(h.pos); }
 function buzz(h, v, ms) { const gp = h.src && h.src.gamepad; if (gp && gp.hapticActuators && gp.hapticActuators[0]) try { gp.hapticActuators[0].pulse(v, ms); } catch (e) {} }
@@ -432,9 +465,9 @@ for (let i = 0; i < 2; i++) {
   const xh = renderer.xr.getHand(i); rig.add(xh);
   const h = hands[i]; h.grip = grip; h.xhand = xh; h.ctl = ctl;
   ctl.addEventListener('squeezestart', () => { audioOn(); grabAny(h); }); ctl.addEventListener('squeezeend', () => dropAny(h));
-  ctl.addEventListener('selectstart', () => { BM.trig[h.i] = true; if (h.src && h.src.hand) grabAny(h); }); ctl.addEventListener('selectend', () => { BM.trig[h.i] = false; if (h.src && h.src.hand) dropAny(h); });
+  ctl.addEventListener('selectstart', () => { BM.trig[h.i] = true; if (h.src && h.src.hand) { h.pinch = true; htSync(h); } }); ctl.addEventListener('selectend', () => { BM.trig[h.i] = false; if (h.src && h.src.hand) { h.pinch = false; htSync(h); } });
   ctl.addEventListener('connected', e => { h.src = e.data; h.side = e.data.handedness === 'left' ? 'left' : 'right'; setSide(h); if (h.side === 'left') hands[i].paw.add(wrist.mesh); });
-  ctl.addEventListener('disconnected', () => { h.src = null; h.stuck = false; h.paw.visible = false; });
+  ctl.addEventListener('disconnected', () => { h.src = null; h.fist = h.pinch = h.htOn = false; h.stuck = false; h.paw.visible = false; });
 }
 const btnPrev = {};
 function pollGamepads() {
@@ -531,7 +564,7 @@ function update(dt) {
   stepHorror(dt); stepExtras(dt); mpSend(dt); stepFriends(dt); stepComputer(dt); stepShared(dt); stepFigRemote(dt); stepTouchUi(); stepMyColors(); stepVoice(dt); stepBerryMenu(dt); pcStep(dt); stepWater(dt); stepRoyale(dt); stepStory(dt); stepWilds(dt); stepBeach(dt); stepParty(dt); stepRagdolls(dt); stepClaude(dt); stepSpawn(dt); stepClaudeEars(dt); stepClaudeEarsRec(dt); stepVad(dt); stepSwim(dt); stepModes(dt); stepHunt(dt); stepTV(dt); stepGates(dt); stepPerf(dt);
 
 }
-window.__kg.calibrate = () => calibrate();
+window.__kg.calibrate = () => calibrate(); window.__kg.handCurls = handCurls; window.__kg.clutch = clutch;
 window.__kg.step = (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); };
 window.__kg.start = () => { state.mode = 'play'; $('menu').hidden = true; resetRun(); respawn(); };
 window.__kg.renderOnce = () => renderer.render(scene, camera); window.__kg.scene = scene; window.__kg.renderer = renderer;

@@ -88,7 +88,7 @@ function myState() {
   const s = { t: 's', n: MP.name, i: myId(), c: fc, c2: pc, b: r3(state.bodyH), h: [r3(_mpv.x), r3(_mpv.y), r3(_mpv.z), r3(_mq.x), r3(_mq.y), r3(_mq.z), r3(_mq.w)] };
   s.p = hands.map(h => h.paw.visible ? packPose(h.paw) : 0);
   s.v = Math.round(VC.level * 20) / 20; if (BM.sc !== 1) { s.sz = BM.sc; s.b = r3(state.bodyH / BM.sc); }
-  s.f = hands.map(h => (h.paw.userData.curl || [.25, .25, .25]).map(v => Math.round(v * 20) / 20));
+  s.f = hands.map(h => (h.paw.userData.curl || [.25, .25, .25, .25, .25]).map(v => Math.round(v * 20) / 20));
   return s;
 }
 function mpSend(dt) {
@@ -192,7 +192,7 @@ function stepFriends(dt) {
     } else { f.body.position.set(c.h[0], c.h[1] - bh * .55, c.h[2]); f.body.scale.setScalar(clamp(bh / .7, .6, 1.3)); f.label.position.set(c.h[0], c.h[1] + .32, c.h[2]); }
     for (let i = 0; i < 2; i++) {
       const p = f.paws[i];
-      if (t.f && t.f[i] && p.userData.curl) { const cc = p.userData.curl; for (let j = 0; j < 3; j++) cc[j] += ((+t.f[i][j] || 0) - cc[j]) * k; setCurl(p, cc); }
+      if (t.f && t.f[i] && p.userData.curl) { const cc = p.userData.curl; const tf = t.f[i]; for (let j = 0; j < 5; j++) cc[j] += ((+(tf[j] !== undefined ? tf[j] : tf[2]) || 0) - cc[j]) * k; setCurl(p, cc); }
       p.scale.set((i ? 1 : -1) * sz, sz, sz);
       if (t.p && t.p[i]) { c.p = c.p || [0, 0]; c.p[i] = lerpPose(c.p[i] || null, t.p[i], k); p.visible = true; p.position.set(c.p[i][0], c.p[i][1], c.p[i][2]); p.quaternion.set(c.p[i][3], c.p[i][4], c.p[i][5], c.p[i][6]); }
       else { p.visible = true; _mpv.set(i ? .2 : -.2, -.3, -.25).applyQuaternion(_fq.set(0, f.head.quaternion.y, 0, f.head.quaternion.w).normalize()); p.position.copy(f.head.position).add(_mpv); p.quaternion.copy(_fq); }
