@@ -211,6 +211,7 @@ function aimAt(maxD, test) {
 }
 function aimButton() { return aimAt(2.6, f => buttons.forEach(b => f(b, b.top, .09))); }
 function deskInteract() {
+  if (gateDesk()) return;
   if (gunDesk()) return;
   if (tvDesk()) return;
   if (rdDesk()) return;

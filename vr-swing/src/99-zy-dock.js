@@ -9,8 +9,8 @@
    the Jump/Grab/Use pad. Nothing here runs in VR (screen buttons are hidden there anyway). */
 const DK = {
   L: ['brBtn', 'mdTagBtn', 'mdHideBtn', 'huVoteBtn', 'huTestBtn', 'huAgainBtn', 'huTourBtn', 'huLeaveBtn', 'hsPow', 'hsHol'],
-  R: ['bmBtn', 'tvBtn', 'rdBtn', 'clBtn', 'clMic', 'clEar'],
-  tips: { bmBtn: 'Berry Menu (M)', tvBtn: 'TV Menu (Y)', rdBtn: 'Dummies', mdTagBtn: 'Tag', mdHideBtn: 'Hide & Seek', hsPow: 'Power', hsHol: 'Holster' },
+  R: ['gtBtn', 'bmBtn', 'tvBtn', 'rdBtn', 'clBtn', 'clMic', 'clEar'],
+  tips: { gtBtn: 'Map Gate: go anywhere (Shift+G)', bmBtn: 'Berry Menu (M)', tvBtn: 'TV Menu (Y)', rdBtn: 'Dummies', mdTagBtn: 'Tag', mdHideBtn: 'Hide & Seek', hsPow: 'Power', hsHol: 'Holster' },
   taps: 0, tapT: 0
 };
 (() => {
