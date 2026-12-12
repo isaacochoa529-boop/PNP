@@ -74,7 +74,9 @@ function plBody(kind, desc, x, y, z, q, o = {}) {
   const R = AR.R, bd = R.RigidBodyDesc.dynamic().setTranslation(x, y, z).setAngularDamping(o.ad ?? .1).setLinearDamping(o.ld ?? 0).setCcdEnabled(!!o.ccd);
   if (q) bd.setRotation(q); const b = AR.world.createRigidBody(bd);
   AR.world.createCollider(desc.setFriction(o.f ?? .6).setRestitution(o.r ?? .15).setDensity(o.d ?? 500), b);
-  const D = { kind, b, home: { p: V(x, y, z), q: q ? { ...q } : { x: 0, y: 0, z: 0, w: 1 } }, im: o.im, idx: o.idx, m: o.m, r: o.rad || .2 }; PGND.dyn.push(D); return D;
+  const D = { kind, b, home: { p: V(x, y, z), q: q ? { ...q } : { x: 0, y: 0, z: 0, w: 1 } }, im: o.im, idx: o.idx, m: o.m, r: o.rad || .2 }; PGND.dyn.push(D);
+  D.ne = nbReg('pl' + PGND.dyn.length, b, { r: D.r, held: () => PGND.held.includes(D), lose: () => { const i = PGND.held.indexOf(D); if (i >= 0) PGND.held[i] = null; } });   // 🌐 shared with the room
+  return D;
 }
 function plInit() {
   const R = AR.R, C = R.ColliderDesc;
@@ -103,13 +105,15 @@ function plInit() {
 }
 function plReset(which) {
   if (!PGND.ready) return;
+  if (!NB.fromNet) netSend({ t: 'nb', e: 'pl', a: 'reset', w: which });
   const kinds = which === 'bowl' ? ['ball', 'pin'] : which === 'dom' ? ['dom'] : which === 'dome' ? ['beach'] : which === 'crate' ? ['crate'] : null;
-  for (const D of PGND.dyn) { if (kinds && !kinds.includes(D.kind)) continue; if (PGND.held.includes(D)) continue; D.b.setTranslation(D.home.p, true); D.b.setRotation(D.home.q, true); D.b.setLinvel({ x: 0, y: 0, z: 0 }, true); D.b.setAngvel({ x: 0, y: 0, z: 0 }, true); }
+  for (const D of PGND.dyn) { if (kinds && !kinds.includes(D.kind)) continue; if (PGND.held.includes(D)) continue; if (D.ne) { D.ne.nt = null; D.ne.np = null; } D.b.setTranslation(D.home.p, true); D.b.setRotation(D.home.q, true); D.b.setLinvel({ x: 0, y: 0, z: 0 }, true); D.b.setAngvel({ x: 0, y: 0, z: 0 }, true); }
   if (which === 'bowl') { PGND.bowlT = -1; toast('🎳 Fresh pins! Roll the big blue ball down the lane.', 3); }
   if (which === 'dom') toast('🁢 Dominoes are set up! Push the first one.', 3);
 }
 function plSwing() {
   if (PGND.wb.t >= 0) return;
+  if (!NB.fromNet) netSend({ t: 'nb', e: 'pl', a: 'swing' });
   PGND.wb.t = 0; toast('🏗️ LOOK OUT! Here comes the wrecking ball!', 3); if (ac) tone('sawtooth', 120, 60, .6, .08);
 }
 
@@ -118,16 +122,16 @@ function plNear(p, r) { let best = null, bd = r; for (const D of PGND.dyn) { if 
 function plGrab(h) {
   if (!PGND.ready || state.area !== 'arena' || !h.tracked) return false;
   const D = plNear(h.pos, .14); if (!D) return false;
-  PGND.held[h.i] = D; D.b.setBodyType(AR.R.RigidBodyType.KinematicPositionBased, true); buzz(h, .6, 40); if (ac) tone('triangle', 400, 700, .08, .1); return true;
+  nbClaim(D.ne); PGND.held[h.i] = D; D.b.setBodyType(AR.R.RigidBodyType.KinematicPositionBased, true); buzz(h, .6, 40); if (ac) tone('triangle', 400, 700, .08, .1); return true;
 }
 function plDrop(h) {
   const D = PGND.held[h.i]; if (!D) return false; PGND.held[h.i] = null;
-  D.b.setBodyType(AR.R.RigidBodyType.Dynamic, true); const v = (h.vel || V()).clone().multiplyScalar(1.3); if (v.length() > 14) v.setLength(14); D.b.setLinvel(v, true); return true;
+  if (!nbMine(D.ne)) return true; D.b.setBodyType(AR.R.RigidBodyType.Dynamic, true); const v = (h.vel || V()).clone().multiplyScalar(1.3); if (v.length() > 14) v.setLength(14); D.b.setLinvel(v, true); return true;
 }
 function plDesk() {   // PC / phone: E on a ball rolls it the way you look
   if (!PGND.ready || state.area !== 'arena') return false;
   const D = aimAt(2.8, f => PGND.dyn.forEach(D => { if (D.kind === 'ball' || D.kind === 'beach') { const t = D.b.translation(); f(D, V(t.x, t.y, t.z).add(ARENA), D.r + .1); } }));
-  if (!D) return false; camera.getWorldDirection(_pl1); _pl1.y = Math.max(_pl1.y, 0); _pl1.normalize().multiplyScalar(D.kind === 'ball' ? 7.5 : 6); if (D.kind === 'beach') _pl1.y += 3;
+  if (!D) return false; nbClaim(D.ne); camera.getWorldDirection(_pl1); _pl1.y = Math.max(_pl1.y, 0); _pl1.normalize().multiplyScalar(D.kind === 'ball' ? 7.5 : 6); if (D.kind === 'beach') _pl1.y += 3;
   D.b.setLinvel(_pl1, true); if (ac) noiseHit(ac.currentTime, .1, .15, 'lowpass', 700, .8); return true;
 }
 
@@ -163,7 +167,7 @@ function stepPlayground(dt) {
   const touched = new Set();
   for (const D of PGND.dyn) {
     const t = D.b.translation(), r = D.b.rotation();
-    if (t.y < -6) { D.b.setTranslation(D.home.p, true); D.b.setLinvel({ x: 0, y: 0, z: 0 }, true); D.b.setAngvel({ x: 0, y: 0, z: 0 }, true); continue; }
+    if (t.y < -6 && nbMine(D.ne)) { D.b.setTranslation(D.home.p, true); D.b.setLinvel({ x: 0, y: 0, z: 0 }, true); D.b.setAngvel({ x: 0, y: 0, z: 0 }, true); continue; }
     const g = Math.hypot(t.x - PL_DOME.x, t.z - PL_DOME.z) < PL_DOME_R && t.y < PL_DOME_R ? .15 : 1; if (D.grav !== g) { D.grav = g; D.b.setGravityScale(g, true); }
     if (D.m) { D.m.position.set(t.x, t.y, t.z); D.m.quaternion.set(r.x, r.y, r.z, r.w); }
     else { _plq.set(r.x, r.y, r.z, r.w); _plm.compose(_pl2.set(t.x, t.y, t.z), _plq, _pls); D.im.setMatrixAt(D.idx, _plm); touched.add(D.im);

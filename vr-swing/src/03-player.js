@@ -55,6 +55,10 @@ const AV = { ready: false, root: new THREE.Group(), fpRoot: new THREE.Group(), t
 scene.add(AV.fpRoot); AV.fpRoot.visible = false;
 scene.add(AV.root); AV.root.visible = false;
 const avSc = () => clamp(state.bodyH / BM.sc / AVATAR_EYE, .75, 1.1) * BM.sc;   // the model is built with its eyes 0.85 m up
+// body height can't use the clamped size: a short player's body would poke up over their head (head stuck in the body!).
+// So width stays clamped but the body stretches/squashes up-down to end right under the eyes.
+const bodySY = (bh, sz = 1) => clamp(bh / sz / AVATAR_EYE, .3, 1.6) * sz;
+function fitBody(root, head, bh, sz = 1) { const s = clamp(bh / sz / AVATAR_EYE, .75, 1.1) * sz; root.scale.set(s, bodySY(bh, sz), s); if (head) head.scale.setScalar(s); return s; }
 const SHOULDER = [V(-.235, .585, .02), V(.235, .585, .02)];   // torso space (model faces -Z)
 const L_UP = .3, L_FORE = .3;
 // the preview page ships the model as base64 (window.THUMPLING_B64); the real site loads the .glb file
@@ -123,7 +127,7 @@ function poseAvatar(dt) {
   _fw.set(0, 0, -1).applyQuaternion(_hq); const yaw = Math.atan2(-_fw.x, -_fw.z);
   AV.root.visible = true; AV.head.visible = true;
   AV.root.position.set(_h.x - _fw.x * .03, _h.y - state.bodyH, _h.z - _fw.z * .03);   // sits on the ground
-  AV.root.rotation.set(0, yaw, 0); AV.root.scale.setScalar(sc);
+  AV.root.rotation.set(0, yaw, 0); fitBody(AV.root, null, state.bodyH, BM.sc);
   // first-person body: same spot, a little behind your paws, squashed so its top is at your waist
   AV.fpRoot.visible = !(state.third && !state.xr);
   AV.fpRoot.position.set(_h.x - _fw.x * .12, _h.y - state.bodyH, _h.z - _fw.z * .12); AV.fpRoot.rotation.set(0, yaw, 0);

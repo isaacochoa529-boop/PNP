@@ -88,6 +88,7 @@ function rwStrain(rd, h) {   // from rdStep: how far the waist is stretched, and
   if (W.strain > .6) rwRip(rd);
 }
 function rwRip(rd) {
+  rdNetRip(rd, 'waist');
   const W = rd.W; W.ripped = true; W.pulled = false;
   rd.C = rd.C.filter(c => c.k !== 'w'); rd.pairs = null; rd.stand = 0; rd.anchor = null;
   rd.P.forEach((q, i) => { if (!RW.L.includes(i)) rd.det[i] = true; });   // the top half just flops now
