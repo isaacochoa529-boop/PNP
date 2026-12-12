@@ -14,7 +14,7 @@ function pcPunchOff(i) { const a = PUNCH.anim[i]; return a > 0 ? Math.sin(a / .2
 function pcPunch() {
   if (tvClick()) return;   // 99-tv-menu: swords swing, turrets fire
   if (PUNCH.cd > 0 || state.mode !== 'play' || state.xr || BM.open) return;
-  if (hands.some(h => h.piece || h.cup || h.sword || h.holding || h.grabF) || BR.held[1] || HZ.phase === 'tpose' || hsHasGun()) return;   // busy hands (or a weapon) don't punch
+  if (hands.some(h => h.piece || h.cup || h.sword || h.holding || h.grabF) || BR.held[1] || HZ.phase === 'tpose' || hsHasGun() || GUN.pc) return;   // busy hands (or a weapon) don't punch
   if (state.area === 'arena' && aimButton()) return;                                   // that click is for a button
   PUNCH.cd = .3; PUNCH.side ^= 1; PUNCH.anim[PUNCH.side] = .2;
   headWorld(_pcA); camera.getWorldDirection(_pcD);

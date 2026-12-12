@@ -130,6 +130,7 @@ function netGot(d) {
   else if (d.t === 'pv') pvNet(d);
   else if (d.t === 'nb') nbNet(d);
   else if (d.t === 'rd') rdNet(d);
+  else if (d.t === 'gun') gunNet(d);
 }
 function quietIfAway(f) { const keep = ac; if (state.area !== 'arena') ac = null; try { return f(); } finally { ac = keep; } }
 function packCut(c) {
