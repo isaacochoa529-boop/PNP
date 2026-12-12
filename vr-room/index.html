@@ -66,6 +66,7 @@ button.big:active { transform: translateY(4px); box-shadow: 0 1px 0 #b8901f; }
   <h1>Room Experiments 🧪</h1>
   <p>Put on your Quest and see your <b>real room</b>. Throw balls and watch them bounce off your floor, walls, bed, couch and tables!</p>
   <button class="big" id="goAR" hidden>🥽 Play in my real room</button>
+  <button class="alt" id="goARLive" hidden style="margin:4px auto 8px;display:block;padding:8px 14px;border-radius:12px;font:700 14px system-ui">📡 Real room + LIVE scan (Quest 3 beta)</button>
   <div id="note" hidden>To see your real room, open this page on your Quest 👓</div>
   <button class="big alt" id="goPreview">🖥️ Try the pretend room</button>
   <div class="how">
@@ -74,7 +75,7 @@ button.big:active { transform: translateY(4px); box-shadow: 0 1px 0 #b8901f; }
     <div><b>A / X</b> = change ball type &nbsp; <b>B / Y</b> = show room scan</div>
     <div><b>Press the thumbstick</b> = clear all balls 🧹</div>
     <div>⚽ <b>Kick!</b> Step or lunge into a ball on the floor (the faster you move, the harder you kick)</div>
-    <div>📡 <b>Quest 3:</b> live scan, so balls bounce off people and moving stuff too (B/Y shows the dots)</div>
+    <div>📡 <b>Quest 3:</b> tap the LIVE scan button so balls bounce off people and moving stuff too (B/Y shows the dots)</div>
     <div>✋ <b>No controllers? Use your hands!</b> Pinch 🤏 to make or grab a ball, let go with a flick to throw, slap balls 👋, turn your left palm up for the menu</div>
     <div>On a PC: <b>click</b> to throw, <b>drag</b> to look, <b>WASD</b> to walk</div>
   </div>
@@ -1059,24 +1060,31 @@ function startPreview() {
   if (!balls.length) for (let i = 0; i < 3; i++) makeBall('bouncy', new V3(-.6 + i * .6, 1.8 + i * .3, -.3), new V3((Math.random() - .5) * 2, 0, (Math.random() - .5) * 2));
   toast('🖥️ Pretend room! Click to throw 🏀');
 }
-async function startAR() {
+async function startAR(wantLive) {
   ac();
+  // 🛟 try the safest setup first; live depth only when asked (it broke starting on some Quests)
+  const full = ['local-floor', 'plane-detection', 'mesh-detection', 'hand-tracking', 'anchors', 'body-tracking'];
+  const tries = [];
+  if (wantLive === true) tries.push({ optionalFeatures: [...full, 'depth-sensing'],
+    depthSensing: { usagePreference: ['cpu-optimized', 'gpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32', 'unsigned-short'] } });
+  tries.push({ optionalFeatures: full });
+  tries.push({ optionalFeatures: ['local-floor', 'plane-detection', 'mesh-detection', 'hand-tracking'] });
+  tries.push({ requiredFeatures: ['local-floor'] });
+  tries.push({});
+  let session = null, err = null;
+  for (const opts of tries) {
+    try { session = await navigator.xr.requestSession('immersive-ar', opts); break; }
+    catch (e) { err = e; console.warn('AR try failed', opts, e); }
+  }
+  if (!session) { toast('😬 Could not start: ' + ((err && err.message) || err) + ' (try again or restart the browser)'); return; }
   try {
-    const feats = ['local-floor', 'plane-detection', 'mesh-detection', 'hand-tracking', 'anchors', 'body-tracking'];
-    let session;
-    try {
-      // 📡 live depth (Quest 3 / 3S): lets balls hit things that move, like people
-      session = await navigator.xr.requestSession('immersive-ar', {
-        optionalFeatures: [...feats, 'depth-sensing'],
-        depthSensing: { usagePreference: ['gpu-optimized', 'cpu-optimized'], dataFormatPreference: ['float32', 'luminance-alpha', 'unsigned-short'] },
-      });
-    } catch (e) {
-      session = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: feats });
-    }
-    renderer.xr.setReferenceSpaceType('local-floor');
+    const ref = session.enabledFeatures && !session.enabledFeatures.includes('local-floor') ? 'local' : 'local-floor';
+    renderer.xr.setReferenceSpaceType(ref);
     await renderer.xr.setSession(session);
   } catch (e) {
-    toast('😬 Could not start: ' + (e.message || e));
+    console.warn(e);
+    try { renderer.xr.setReferenceSpaceType('local'); await renderer.xr.setSession(session); }
+    catch (e2) { toast('😬 Could not start: ' + (e2.message || e2)); try { session.end(); } catch (_) {} }
   }
 }
 renderer.xr.addEventListener('sessionstart', () => {
@@ -1095,9 +1103,11 @@ renderer.xr.addEventListener('sessionend', () => {
   $('start').hidden = false; $('hud').hidden = true; $('tools').hidden = true;
 });
 $('goPreview').onclick = startPreview;
-$('goAR').onclick = startAR;
+$('goAR').onclick = () => startAR(false);
+$('goARLive').onclick = () => startAR(true);
 if (navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-ar').then(ok => {
-  $('goAR').hidden = !ok; $('note').hidden = ok;
+  const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
+  $('goAR').hidden = !(ok || quest); $('goARLive').hidden = $('goAR').hidden; $('note').hidden = !$('goAR').hidden;
 }).catch(() => { $('note').hidden = false; });
 else $('note').hidden = false;
 
@@ -1147,23 +1157,25 @@ function stepPreview(dt) {
 }
 
 // ---------------------------------------------------------------- main loop
+const _errSeen = new Set();
+function safe(fn, a) { try { fn(a); } catch (e) { const k = fn.name + ':' + e.message; if (!_errSeen.has(k)) { _errSeen.add(k); console.error(k, e); } } }
 const clock = new THREE.Clock();
 let sinceHud = 0;
 renderer.setAnimationLoop((t, frame) => {
   const dt = Math.min(clock.getDelta(), 1 / 30);
   if (mode === 'ar' && frame) {
-    if (t - lastScanCheck > 1000) { lastScanCheck = t; readRoom(frame); }
-    readBody(frame);
-    readDepth(frame);
+    if (t - lastScanCheck > 1000) { lastScanCheck = t; safe(readRoom, frame); }
+    safe(readBody, frame);
+    safe(readDepth, frame);
     if (!gotRoom && !warned && performance.now() - arStart > 6000) {
       warned = true;
       toast('🤔 No room scan yet. Do "Space Setup" in Quest settings! Floor works for now.');
     }
-    pollHands(dt);
+    safe(pollHands, dt);
   }
-  if (mode === 'preview') stepPreview(dt);
-  stepBalls(dt);
-  stepFx(dt);
+  if (mode === 'preview') safe(stepPreview, dt);
+  safe(stepBalls, dt);
+  safe(stepFx, dt);
   // scan lines: flash on when the room is found, or stay on when you switch them on
   scanFade = Math.max(0, scanFade - dt);
   if (scanLines) { scanLines.visible = scanOn || scanFade > 0; scanMat.opacity = scanOn ? .45 : Math.min(.45, scanFade * .3); }
