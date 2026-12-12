@@ -81,7 +81,7 @@ function artTwin(white) {
 function artPoseTwin(f, P, yaw, k, mirror) {
   const bh = state.bodyH || .85, sc = clamp(bh / AVATAR_EYE, .75, 1.1);
   f.head.position.set(P.x, P.y + bh, P.z); f.head.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0));
-  if (f.root) { f.root.position.set(P.x, P.y, P.z); f.root.rotation.set(0, yaw, 0); f.root.scale.setScalar(sc); f.head.scale.setScalar(sc); }
+  if (f.root) { f.root.position.set(P.x, P.y, P.z); f.root.rotation.set(0, yaw, 0); fitBody(f.root, f.head, bh); }
   const fq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
   f.paws.forEach((p, i) => { p.visible = true; const up = Math.sin(tAll * 9 + i * 3) * .05 * k; p.position.copy(f.head.position).add(V(i ? .22 : -.22, -.32 + up, -.2).applyQuaternion(fq)); p.quaternion.copy(fq); });
   if (mirror) {   // the stand-in copies YOUR real paws: move your hands and you see your body do it from outside

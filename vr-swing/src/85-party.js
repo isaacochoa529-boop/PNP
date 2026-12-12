@@ -507,7 +507,7 @@ function candlesReset() {
   const R = AR.R, w = AR.world; if (!R) return;
   PT.candles.forEach((c, i) => {
     const a = i / 8 * Math.PI * 2, x = P_CAKE.x + Math.cos(a) * .13, z = P_CAKE.z + Math.sin(a) * .13, y = cakeTop() + .057;
-    if (!c.body) { c.body = w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(PL.x + x, y, PL.z + z).setAngularDamping(.5)); w.createCollider(R.ColliderDesc.cylinder(.055, .011).setDensity(500).setFriction(.8), c.body); }
+    if (!c.body) { c.body = w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(PL.x + x, y, PL.z + z).setAngularDamping(.5)); w.createCollider(R.ColliderDesc.cylinder(.055, .011).setDensity(500).setFriction(.8), c.body); nbReg('cn' + i, c.body, { r: .06 }); }
     c.body.setTranslation({ x: PL.x + x, y, z: PL.z + z }, true); c.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); c.body.setLinvel({ x: 0, y: 0, z: 0 }, true); c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     c.lit = true; c.fl.visible = true;
   });
@@ -521,11 +521,11 @@ function newCake(pop) {
   candlesReset();
   if (pop) { confetti(pw(P_CAKE.x, 1.4, P_CAKE.z), state.xr ? 40 : 70); partyChime(); toast('🎂 A brand new cake! Make a wish!', 3); }
 }
-function cakeBlow() {   // blowing near the cake blows the candles out
-  if (!PT.inside || PT.cakeOut) return; headWorld(_tA);
-  if (Math.hypot(_tA.x - (PW.x + P_CAKE.x), _tA.z - (PW.z + P_CAKE.z)) > 2.3) return;
+function cakeBlow(fromNet) {   // blowing near the cake blows the candles out (🌐 for everyone in the room)
+  if (PT.cakeOut || (!fromNet && !PT.inside)) return; headWorld(_tA);
+  if (!fromNet && Math.hypot(_tA.x - (PW.x + P_CAKE.x), _tA.z - (PW.z + P_CAKE.z)) > 2.3) return;
   let any = false; PT.candles.forEach((c, i) => { if (c.lit) { any = true; c.lit = false; setTimeout(() => { c.fl.visible = false; const w = V(); c.fl.getWorldPosition(w); confetti(w, 3, [0xdddddd, 0xbbbbbb, 0xffffff]); }, i * 70); } });
-  if (!any) return; PT.cakeOut = true;
+  if (!any) return; PT.cakeOut = true; if (!fromNet) netSend({ t: 'nb', e: 'cake' });
   setTimeout(() => { confetti(pw(P_CAKE.x, 1.6, P_CAKE.z), state.xr ? 50 : 100); if (ac) [523, 523, 587, 523, 698, 659].forEach((f, i) => tone('triangle', f, f, .3, .14, i * .32)); toast('🕯️✨ You blew out the candles! Make a wish, Vivan! 🎂', 6); if (CL.on) clRun('say Yay! Make a wish, Vivan!'); }, 600);
 }
 function stepCandles(dt) {

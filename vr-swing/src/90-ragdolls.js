@@ -211,6 +211,7 @@ function rdBetween() {   // dummies bump into each other too
   }
 }
 function rdRip(rd, gname) {
+  rdNetRip(rd, gname);   // 🌐 everyone sees it rip
   const G = rd.G[gname], P = rd.P, root = P[G.root], n = P.length;
   P.push({ p: root.p.clone(), o: root.o.clone(), r: .045, im: 1, pin: null });
   const first = G.cons[0]; first.a = n; G.ripped = true; G.parts.push(n);
@@ -400,6 +401,7 @@ function hmHit() {
     let hit = -1, bd = 1e9;
     rd.P.forEach((q, i) => { const d = q.p.distanceTo(HM.head) - q.r - (state.xr ? .11 : .16); if (d < 0 && d < bd) { bd = d; hit = i; } });
     if (hit < 0) continue;
+    if (HM.held) rdClaim(rd);
     rd.hitCd = .25; rd.asleep = false; rd.sleep = 0; rd.calm = 0; rd.anchor = null; if (sp > 3) rd.stand = 0;
     const k = Math.min(sp, 9) * .85 * RD_STEP, hp = rd.P[hit].p;
     for (const q of rd.P) { if (q.pin) continue; const d = q.p.distanceTo(hp), f = d < .01 ? 1 : clamp(1 - d / .45, 0, 1) * .6; if (f > 0) { q.o.copy(q.p).addScaledVector(HM.vel, -k * f / Math.max(sp, 1e-3) * Math.min(sp, 9)); } }
@@ -456,6 +458,7 @@ function rdSpawn() {
   const base = _hp.clone().addScaledVector(_rd, 1 + Math.random() * .3).add(_rv.set(-_rd.z, 0, _rd.x).multiplyScalar((Math.random() - .5) * .6));
   const gy = rdGround(base.x, _hp.y, base.z); base.y = (gy === null ? _hp.y - .9 : gy) + .06;
   const rd = rdSpawnAt(base, Math.atan2(_hp.x - base.x, _hp.z - base.z));
+  rdNetSpawned(rd);
   rdTorsoFrame(rd); rdDraw(rd, 0);
   rdBurst(_rv.copy(base).add(V(0, .7, 0)), V(0, 1, 0), 10, base.y);   // poof!
   if (ac) { tone('triangle', 400, 1000, .15, .15); tone('sine', 800, 1600, .1, .08, .08); }
@@ -466,11 +469,12 @@ function rdSpawn() {
 }
 function rdReset() {
   if (!RD.list.length) { toast('🧸 No dummies yet! Spawn one first.', 2.5); return; }
+  rdNetEv('fix');
   const olds = RD.list.slice();
   for (const o of olds) {
     const pc = o.home ? o.home.clone() : o.pc ? o.pc.clone() : o.P[0].p.clone(), gy = o.home ? o.home.y - .06 : rdGround(pc.x, pc.y + .4, pc.z), base = V(pc.x, (gy === null ? o.floor : gy) + .06, pc.z);
     const look = o.look, yaw = o.home ? o.homeYaw : o.yaw, home = o.home, hy = o.homeYaw; rdKill(o);
-    const rd = rdSpawnAt(base, yaw, look); rd.home = home; rd.homeYaw = hy; rdTorsoFrame(rd); rdDraw(rd, 0);
+    const rd = rdSpawnAt(base, yaw, look); rd.home = home; rd.homeYaw = hy; rdNetHome(rd, o); rdTorsoFrame(rd); rdDraw(rd, 0);
     rdBurst(_rv.copy(base).add(V(0, .5, 0)), V(0, 1, 0), 8, base.y);
   }
   for (let i = 0; i < RFX.N; i++) RFX.life[i] = Math.min(RFX.life[i], .5);   // tidy up the mess
@@ -481,6 +485,7 @@ function rdReset() {
 }
 function rdClear() {
   if (!RD.list.length && !HM.on) return;
+  rdNetEv('clr');
   while (RD.list.length) rdKill(RD.list[0]);
   for (let i = 0; i < RFX.N; i++) RFX.life[i] = Math.min(RFX.life[i], .3);
   for (let i = 0; i < SPL.N; i++) SPL.life[i] = Math.min(SPL.life[i], 1);
@@ -490,6 +495,7 @@ function rdClear() {
 
 /* ---------------- grabbing ---------------- */
 function rdGrabAt(slot, rd, i, h, src, off) {
+  rdClaim(rd);
   RD.held[slot] = { rd, i, h, src, off: off || V(), t: V().copy(rd.P[i].p) };
   rd.asleep = false; rd.sleep = 0; rd.calm = 0;
   if (i < 6) rd.stand = 0;
@@ -598,12 +604,12 @@ const RD_TEST = [V(-3.6, 0, 1.3), V(-4.5, 0, 1.1), V(-5.4, 0, 1.3)];   // arena-
 function rdTestZone() {   // fill the empty test spots (missing dummies come back when you return to the yard)
   if (!AV.tpl) return false;
   if (tAll - (RD.cubeT ?? -99) < 4) return true;   // just got cubed by the chainsaw: wait a moment before a new one pops in
-  for (const sp of RD_TEST) {
+  for (const [si, sp] of RD_TEST.entries()) {
     const at = V().copy(ARENA).add(sp);
     if (RD.list.some(r => r.home && r.home.distanceTo(at.clone().setY(.06)) < .1)) continue;
     if (RD.list.length >= RD.MAX) rdKill(RD.list.find(r => !r.home) || RD.list[0]);
     at.y = .06; const yaw = Math.atan2(AR_SPAWN.x - sp.x, AR_SPAWN.z - sp.z) * .4;
-    const rd = rdSpawnAt(at, yaw); rd.home = at.clone(); rd.homeYaw = yaw; rdTorsoFrame(rd); rdDraw(rd, 0);
+    const rd = rdSpawnAt(at, yaw, { fur: RD_FUR[(si * 3 + 1) % RD_FUR.length] }); rd.home = at.clone(); rd.homeYaw = yaw; rd.nid = 'T' + si;   // same color + id in every player's game rdTorsoFrame(rd); rdDraw(rd, 0);
   }
   if (!HM.on) hmPlace(V().copy(ARENA).add(_rv.set(-4.5, .5, .55)));   // the sledgehammer waits by the sign too
   return true;
@@ -611,7 +617,7 @@ function rdTestZone() {   // fill the empty test spots (missing dummies come bac
 // a wrecked or thrown-away test dummy pops back home by itself after a few seconds (Isaiah: "the dummies don't respawn")
 function rdHomeAgain(o) {
   const base = V(o.home.x, o.home.y, o.home.z), look = o.look, yaw = o.homeYaw, home = o.home; rdKill(o);
-  const rd = rdSpawnAt(base, yaw, look); rd.home = home; rd.homeYaw = yaw; rdTorsoFrame(rd); rdDraw(rd, 0);
+  const rd = rdSpawnAt(base, yaw, look); rd.home = home; rd.homeYaw = yaw; rdNetHome(rd, o); rdTorsoFrame(rd); rdDraw(rd, 0);
   rdBurst(_rv.copy(base).add(V(0, .6, 0)), V(0, 1, 0), 10, base.y);
   if (ac) { tone('triangle', 400, 1000, .15, .12); tone('sine', 800, 1600, .1, .06, .08); }
 }
